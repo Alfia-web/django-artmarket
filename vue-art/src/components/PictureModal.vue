@@ -16,7 +16,7 @@ function open(picture) {
   Modal.getOrCreateInstance(el.value).show()
 }
 
-async function onRate(data) {
+async function addRate(data) {
   await axios.post('/api/rates/', {
     auction_id: data.auctionId,
     price: data.price,
@@ -39,10 +39,10 @@ defineExpose({ open })
         <div class="modal-body">
           <div class="row g-4" v-if="item">
             <div class="col-lg-7">
-              <PictureViewer :item="item" :preview-enabled="false" id-prefix="modal-carousel" />
+              <PictureViewer :item="item" id-prefix="modal-carousel" />
             </div>
             <div class="col-lg-5">
-              <AuctionInfo ref="auctionInfo":item="item" :current-user="profileStore.username" @rate="onRate" />
+              <AuctionInfo ref="auctionInfo" :item="item" :current-user="profileStore.username" @rate="addRate" />
             </div>
           </div>
         </div>

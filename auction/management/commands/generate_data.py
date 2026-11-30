@@ -34,9 +34,9 @@ class Command(BaseCommand):
         )
         artworks = response.json()["data"]
 
-        for _ in artworks[:10]:
-            name = _["title"]
-            image_id = _["image_id"]
+        for art in artworks[:10]:
+            name = art["title"]
+            image_id = art["image_id"]
             img_resp = requests.get(
                 'https://www.artic.edu/iiif/2/{image_id}/full/843,/0/default.jpg'.format(image_id=image_id),
                 headers={"User-Agent": "auction-seed/1.0 (student project)"},

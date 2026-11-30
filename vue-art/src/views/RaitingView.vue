@@ -76,7 +76,7 @@ async function exportWord() {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(user, index) in raiting" :key="user.user_id">
+        <tr v-for="(user, index) in raiting" >
           <td>{{ index + 1 }}</td>
           <td class="rating-username">{{ user.username }}</td>
           <td>{{ user.auctions_won }}</td>

@@ -2,3 +2,4 @@ django==6.1
 djangorestframework==3.18.1
 Faker==40.43.0
 django-debug-toolbar == 8.0.0
+pyotp == 2.12.2

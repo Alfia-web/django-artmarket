@@ -1,11 +1,9 @@
 from io import BytesIO
-from tkinter.font import Font
 from docx import Document
 from django.db import transaction
-from django.http import FileResponse, HttpResponse
+from django.http import HttpResponse
 from rest_framework.viewsets import GenericViewSet
 from auction.models import *
-from rest_framework import mixins
 from auction.serializers import *
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -15,15 +13,17 @@ from django.contrib.auth import authenticate
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import mixins, viewsets
 from rest_framework import pagination
-from app.services import getCurrentPrice, addRate, getAuctionWinner, getRaiting
+from app.services import ServiceAuction
 from django.utils import timezone
-from app.services import check_picture_edit_permission
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment
+from django.core.cache import cache
+from rest_framework.permissions import BasePermission
+import pyotp
 
 class PictureViewSet(viewsets.ModelViewSet):
     queryset = (Picture.objects
-        .select_related('user', 'genre', 'auction', 'auction__winner').prefetch_related('album_images').order_by('-id'))
+        .select_related('user', 'genre', 'auction', 'auction__winner').pFetch_related('album_images').order_by('-id'))
     serializer_class = PictureSerializer
     pagination_class = pagination.PageNumberPagination
     
@@ -79,12 +79,12 @@ class PictureViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         image = self.get_object()
-        check_picture_edit_permission(image, request.user)
+        ServiceAuction.check_picture_edit_permission(image, request.user)
         return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         image = self.get_object()
-        check_picture_edit_permission(image, request.user)
+        ServiceAuction.check_picture_edit_permission(image, request.user)
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=False, url_path="my", methods=['GET'], permission_classes=[IsAuthenticated])
@@ -97,39 +97,6 @@ class PictureViewSet(viewsets.ModelViewSet):
     
         serializer = self.get_serializer(user_pictures, many=True)
         return Response(serializer.data)
-
-    @action(detail=False,  url_path='export/excel',methods=['GET'])
-    def export_exel(self, request):
-        pictures = self.get_queryset()
-
-        wb = Workbook
-        ws = wb.active
-        ws.title = 'Слоты. Картины'
-
-        ws.append([
-            'ID', 
-            'Название',
-            'Автор',
-            'Жанр',
-            'Владелец',
-            'Цена',
-            'Начало аукциона',
-            'Окончание аукциона',
-        ])
-
-        for picture in pictures:
-            auction = getattr(picture, 'auction', None)
-
-            ws.append([
-                picture.id, 
-                picture.name, 
-                picture.author,
-                picture.genre.name,
-                picture.user.username,
-                str(auction.start_time),
-                str(auction.end_time),
-                str(auction.start_price)
-            ])
 
 class AlbumImageViewSet(viewsets.ModelViewSet):
     queryset = Image.objects.all()
@@ -155,7 +122,7 @@ class AuctionViewset(
                 {'error': 'Аукцион ещё не завершён'},
             )
 
-        rate = getAuctionWinner(auction)
+        rate = ServiceAuction.get_auction_winner(auction)
 
         if rate is None:
             auction.winner = None
@@ -181,12 +148,12 @@ class AuctionViewset(
 
     @action(detail=False, url_path="raiting", methods=['GET'])
     def get_raiting(self, request):
-        raiting = getRaiting()     
+        raiting = ServiceAuction.get_raiting()     
         return Response(raiting)   
 
     @action(detail=False, url_path="raiting/export/excel", methods=['GET'])
     def export_exele(self, request):
-        raiting = getRaiting() 
+        raiting = ServiceAuction.get_raiting() 
 
         workbook = Workbook()
         sheet = workbook.active
@@ -221,7 +188,7 @@ class AuctionViewset(
 
     @action(detail=False, url_path="raiting/export/word", methods=['GET'])
     def export_word(self, request):
-        raiting = getRaiting() 
+        raiting = ServiceAuction.get_raiting() 
 
         document = Document()
         document.add_heading('Рейтинг покупателей', level=1)
@@ -262,14 +229,6 @@ class UserViewset(
     queryset = User.objects.all()
     serializer_class = UserSerializer
 
-    def get_queryset(self):
-        qs = super().get_queryset()
-        
-        # фильтруем по текущему юзеру
-        qs = qs.filter(user=self.request.user)
-
-        return qs
-
 class RateViewset(
     mixins.ListModelMixin,
     mixins.CreateModelMixin, 
@@ -297,7 +256,7 @@ class RateViewset(
 
         return Response({
             'auction_id': auction_id,
-            'current_price': str(getCurrentPrice(auction)),
+            'current_price': str(ServiceAuction.get_current_price(auction)),
             'rates': rates_data
         })
 
@@ -325,9 +284,56 @@ class GenreViewset(
     serializer_class = GenreSerializer
 
 class ProfileViewset(GenericViewSet):
-    queryset = User.objects.all().order_by('id')
+    permission_classes = [IsAuthenticated]
+    #queryset = User.objects.all().order_by('id')
 
-    @action(detail=False, url_path="me", methods=['GET'])
+    class OTPSerializer(serializers.Serializer):
+        key = serializers.CharField()
+        user_id = serializers.CharField()
+
+    class OTPRequired(BasePermission):
+        def has_permission(self, request, view):
+            return bool(request.user and cache.get('otp_good', False))
+        
+    @action(detail=False, url_path='otp-login', methods=['POST'], serializer_class=OTPSerializer, permission_classes=[])
+    def otp_login(self, *args, **kwargs):        
+        serializer = self.get_serializer(data=self.request.data)
+        serializer.is_valid(raise_exception=True)
+
+        key = serializer.validated_data['key']
+        pending_user_id = serializer.validated_data['user_id']
+        user_id = cache.get(f'otp_pending_{pending_user_id}')
+        success = False
+
+        if user_id is None:
+            return Response({
+                'success': success,
+                'message': 'Время ожидания истекло. Войдите снова'
+            }, status=400)
+
+        user = User.objects.filter(id=user_id).first()
+        if user is None:
+            return Response({
+                'success': False,
+                'message': 'Пользователь не найден'
+            }, status=400)
+
+        profile = user.profile
+        totp = pyotp.TOTP(profile.opt_key)
+        if not totp.verify(key):
+            return Response({
+                'success': False,
+                'message': 'Неверный код'
+            }, status=400)
+
+        django_login(self.request, user)
+        cache.delete(f'otp_pending_{user_id}')
+
+        return Response({
+            'success': True
+        })
+
+    @action(detail=False, url_path="me", methods=['GET'], permission_classes=[])
     def get_me(self, request, *args, **kwargs):
         user = request.user
 
@@ -352,27 +358,96 @@ class ProfileViewset(GenericViewSet):
 
         return Response(data)
 
-
     @action(detail=False, url_path="logout", methods=['POST'])
     def logout(self, *args, **kwargs):
         django_logout(self.request)
         return Response()
 
-    @action(detail=False, url_path="login", methods=['POST'])
+    @action(detail=False, url_path="login", methods=['POST'], permission_classes=[])
     def login(self, *args, **kwargs):
         username = self.request.data['username']
         password = self.request.data['password']
 
         user = authenticate(username=username, password=password)
-        if user: 
-            success = True
-            status_code = 200
-            django_login(self.request, user)
-        else:
-            success = False
-            status_code = 400
+
+        if user is None:
+            return Response({
+                'success': False
+            }, status=400)
+
+        profile = user.profile
+
+        cache.set(
+            f'otp_pending_{user.id}', 
+            user.id, 300 
+        )
+
+        if not profile.otp_enabled:
+            return Response({
+                'success': True,
+                'otp_setup_required': True,
+                'otp_uri': profile.get_otp_uri(),
+                'user_id': user.id
+            })
 
         return Response({
-            'success': success
-        }, status=status_code)
+            'success': True,
+            'otp_required': True,
+            'user_id': user.id
+        })
+        
+    @action(detail=False, url_path="confirm-otp", methods=['POST'], permission_classes=[])
+    def confirm_otp(self, *args, **kwargs):
+        serializer = self.OTPSerializer(data=self.request.data)
 
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+
+        key = serializer.validated_data['key']
+        pending_token = serializer.validated_data['user_id']
+        user_id = cache.get(f'otp_pending_{pending_token}')
+
+        success = False
+
+        if user_id is None:
+            return Response({
+                'success': success,
+                'message': 'Время подтверждения истекло'
+            }, status=400)
+
+        user = User.objects.filter(id=user_id).first()
+
+        if user is None:
+            return Response({
+                'success': success
+            }, status=400)
+
+        profile = user.profile
+
+        if profile.otp_enabled:
+            return Response({
+                'success': success,
+                'message': 'Аутентификатор уже подключён'
+            }, status=400)
+
+        profile = user.profile
+        totp = pyotp.TOTP(profile.opt_key)
+
+        if not totp.verify(key):
+            return Response({
+                'success': success,
+                'message': 'Неверный код'
+            }, status=400)
+
+        profile.otp_enabled = True
+        profile.save(update_fields=['otp_enabled'])
+
+        django_login(self.request, user)
+
+        cache.delete(f'otp_pending_{pending_token}')
+
+        return Response({
+            'success': True
+        })
+
+      

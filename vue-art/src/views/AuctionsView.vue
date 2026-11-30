@@ -1,7 +1,6 @@
 <script setup>
 import { ref, onBeforeMount, computed} from 'vue'
 import axios from 'axios'
-import Cookies from 'js-cookie'
 import 'bootstrap-icons/font/bootstrap-icons.min.css'
 import 'bootstrap/dist/css/bootstrap.min.css'
 import '../assets/style.scss'
@@ -21,10 +20,6 @@ const pictureModal = ref(null)
 const genres = ref([])
 const filters = ref({status: '', genre: null})
 
-onBeforeMount(() => {
-  axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken')
-})
-
 async function fetchGenres() {
   const r = await axios.get('/api/genres/')
   genres.value = r.data.results
@@ -39,7 +34,8 @@ async function fetchImages(reset = true) {
         status: filters.value.status,
       },
     }) 
-  images.value =   reset ? r.data.results : [...images.value, ...r.data.results]
+  page.value = nextPage
+  images.value = reset ? r.data.results : [...images.value, ...r.data.results]
   hasNext.value = !!r.data.next
   loading.value = false
 }

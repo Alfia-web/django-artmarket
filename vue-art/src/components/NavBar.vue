@@ -1,7 +1,4 @@
 <script setup>
-import router from '@/router';
-import axios from 'axios';
-import { onBeforeMount, ref } from 'vue';
 import useProfileStore from '@/stores/profileStore';
 import { storeToRefs } from 'pinia';
 

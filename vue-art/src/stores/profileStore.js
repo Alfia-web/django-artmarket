@@ -7,24 +7,71 @@ const useProfileStore = defineStore('profileStore',()=>{
     const isAuthenticated = ref(false)
     const username = ref()
     const isSuperuser = ref(false)
-
-    axios.defaults.headers.common['X-CSRFToken'] = Cookies.get("csrftoken")
+    const otpRequired = ref(false)
+    const otpFirstRequired = ref(false)
+    const otpUri = ref(null)
+    const userId = ref(null) 
 
     async function fetchMe() {
-            const r = await axios.get("/api/profile/me/")
-            isAuthenticated.value = r.data.is_authenticated
-            username.value = r.data.is_authenticated ? r.data.username : null
-            isSuperuser.value = r.data.is_authenticated ? r.data.is_superuser : false
-        }
+        axios.defaults.headers.common['X-CSRFToken'] = Cookies.get("csrftoken")
+        const r = await axios.get("/api/profile/me/")
+        isAuthenticated.value = r.data.is_authenticated
+        username.value = r.data.is_authenticated ? r.data.username : null
+        isSuperuser.value = r.data.is_authenticated ? r.data.is_superuser : false
+    }
+
+    onBeforeMount(() => {
+        fetchMe()
+    })
 
     async function login(username, password) {
         console.log(username)
         console.log(password)
-        await axios.post('/api/profile/login/',{
+        const r = await axios.post('/api/profile/login/',{
             username: username,
             password: password,
         })
-        fetchMe()
+        
+        otpRequired.value = r.data.otp_required || false
+        otpFirstRequired.value = r.data.otp_setup_required || false
+        otpUri.value = r.data.otp_uri || null
+        userId.value = r.data.user_id || null
+
+        return r.data
+    }
+
+    async function confirmOtp(key){
+        const r = await axios.post('/api/profile/confirm-otp/', {
+            key: key,
+            user_id: userId.value
+        })
+
+        if (r.data.success) {
+            otpRequired.value = false
+            otpFirstRequired.value = false
+            otpUri.value = null
+            userId.value = null
+
+            await fetchMe()
+        }
+
+        return r.data
+    }
+
+    async function otpLogin(key) {
+        const r = await axios.post('/api/profile/otp-login/', {
+            key: key,
+            user_id: userId.value
+        })
+
+        if (r.data.success) {
+            otpRequired.value = false
+            userId.value = null
+
+            await fetchMe()
+        }
+
+        return r.data
     }
 
     async function logout(params) {
@@ -32,17 +79,21 @@ const useProfileStore = defineStore('profileStore',()=>{
         fetchMe()
     }
 
-    onBeforeMount(()=>{
-        fetchMe()
-    })
-
     return{
         isAuthenticated,
         username,
         fetchMe, 
         login,
         logout,
-        isSuperuser
+        isSuperuser,
+
+        otpRequired,
+        otpFirstRequired,
+        otpUri,
+        userId,
+
+        confirmOtp,
+        otpLogin
     }
 })
 

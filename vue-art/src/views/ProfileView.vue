@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed, onBeforeMount,  onMounted, onUnmounted, watch } from 'vue'
 import axios from "axios"
-import Cookies from 'js-cookie'
 import "bootstrap-icons/font/bootstrap-icons.min.css"
 import "bootstrap/dist/css/bootstrap.min.css"
 import { Modal } from "bootstrap"
@@ -12,13 +11,7 @@ import PictureViewer from '@/components/PictureViewer.vue'
 import PictureModal from '@/components/PictureModal.vue'
 import PictureEditModal from '@/components/PictureEditModal.vue'
 
-const emit = defineEmits(['rate'])
-onBeforeMount(() => {
-  axios.defaults.headers.common['X-CSRFToken'] = Cookies.get("csrftoken");
-})
-
 const {isAuthenticated} = storeToRefs(useProfileStore())
-
 const loading = ref(false)
 const images = ref([])
 const genres = ref([])
@@ -39,13 +32,6 @@ const isUploading = ref(false)
 let nextId = 0
 const pictureModal = ref(null)
 
-async function onRate(data) {
-  console.log('onRate вызвана:', data)
-  await axios.post('/api/rates/',{
-    auction_id: data.auctionId,
-    price: data.price,
-  })    
-}
 
 function onImagePreviewClick(item) {
   pictureModal.value.open(item)
@@ -97,6 +83,11 @@ async function fetchGenres(){
 
 onBeforeMount(fetchGenres)
 
+function clearSelection() {
+  selectedFiles.value.forEach(f => URL.revokeObjectURL(f.url))
+  selectedFiles.value = []
+}
+
 async function onImageAdd(){
   if(!canUpload.value) return
   isUploading.value = true
@@ -145,21 +136,14 @@ function onFileChange(event) {
   openAlbumModal()
 }
 
-function removePreview(id){
-  const i = selectedFiles.value.findIndex(f=>f.id===id)
-  if(i===-1){
-    return
-  } 
-  URL.revokeObjectURL(selectedFiles.value[i].url)
-  selectedFiles.value.splice(i,1)
-  if(!selectedFiles.value.length) {
+function removePreview(id) {
+  const target = selectedFiles.value.find(f => f.id === id)
+  if (!target) return
+  URL.revokeObjectURL(target.url)
+  selectedFiles.value = selectedFiles.value.filter(f => f.id !== id)
+  if (!selectedFiles.value.length) {
     closeAlbumModal()
   }
-}
-
-function clearSelection() {
-  selectedFiles.value.forEach(f => URL.revokeObjectURL(f.url))
-  selectedFiles.value = []
 }
 
 function onCancelAlbum() {
@@ -185,6 +169,13 @@ function canEditPicture(item){
   if(!startTime) return true
   return now.value < new Date(startTime).getTime()
 }
+
+const minDateTime = computed(() => {
+  const now = new Date()
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset())
+  return now.toISOString().slice(0, 16)
+})
+
 </script>
 
 <template>
@@ -232,7 +223,7 @@ function canEditPicture(item){
         </div>
       </div>
 
-      <PictureModal ref="pictureModal" @rate="onRate" />
+      <PictureModal ref="pictureModal"/>
       <PictureEditModal ref="editModal" :genres="genres" @update="fetchMyPictures"/>
 
     <!-- бустрап модальное окно - новый альбом -->
@@ -283,13 +274,13 @@ function canEditPicture(item){
 
             <div class="col">
               <label class="form-label">Начало торгов</label>
-              <input type="datetime-local" class="form-control"
+              <input type="datetime-local" class="form-control" :min="minDateTime"
                 v-model="imageToAdd.start_time" required>
             </div>
 
             <div class="col">
               <label class="form-label">Окончание торгов</label>
-              <input type="datetime-local" class="form-control"
+              <input type="datetime-local" class="form-control" :min="minDateTime"
                 v-model="imageToAdd.end_time" required>
             </div>
           </div>

@@ -1,12 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import axios from 'axios'
 
 const props = defineProps({
   item: { type: Object, required: true },
   currentUser: {type: String, default: null}})
 const emit = defineEmits(['rate'])
-
 const auction = computed(() => props.item?.auction ?? null)
 const hasAuction = computed(() => auction.value !== null)
 const isOwner = computed(() => {
@@ -72,7 +71,6 @@ const currentPrice = ref(null)
 const rates = ref([])
 const rate = ref('')
 const ratesCount = computed(() => rates.value.length)
-
 const canRate = computed(() => hasAuction.value && status.value === 'active' && !isOwner.value && 
   currentPrice.value !== null && Number(rate.value) > currentPrice.value)
 
@@ -114,6 +112,7 @@ watch(() => auction.value?.id, (newId) =>{
   }
 
   fetchRates(newId)
+  // setTimeout(() => fetchRates(newId), 10)
   updateTimer = setInterval(() => {
     if (status.value === 'finished') {
       clearInterval(updateTimer) 
@@ -124,7 +123,7 @@ watch(() => auction.value?.id, (newId) =>{
     } else {
       fetchRates(newId) 
     }
-  }, 5000)
+  }, 2000)
 }, { immediate: true })
 
 const winner = ref(null)
@@ -213,11 +212,8 @@ defineExpose({ fetchRates })
         </span>
       </div>
 
-      <form v-if="status === 'active' && !isOwner" class="rate-row" @submit.prevent="sendRate">
-        <input
-          v-model="rate"
-          type="number"
-          class="form-control rate-input"
+      <form v-if="status === 'active' && !isOwner && is_authenticated" class="rate-row" @submit.prevent="sendRate" >
+        <input v-model="rate" type="number" max="99999999.99" class="form-control rate-input"
           :placeholder="`Ваша ставка, больше ${currentPrice} ₽`"
         >
 

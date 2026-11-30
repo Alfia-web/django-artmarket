@@ -1,9 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import User
-from django.core.exceptions import ValidationError 
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from django.utils import timezone
+import pyotp
 
 class Genre(models.Model):
     name = models.TextField("Жанр", default="Без жанра")
@@ -30,7 +29,7 @@ class Image(models.Model):
 class Rate(models.Model):
     add_at = models.DateTimeField(auto_now_add=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, default=1)
-    user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, null=False)
     auction = models.ForeignKey('Auction', on_delete=models.CASCADE, null=True)
 
 class Auction(models.Model):
@@ -57,14 +56,28 @@ class Profile(models.Model):
     class Role(models.IntegerChoices):
         undefined = 0
         admin = 1
-        client = 2
 
     user = models.OneToOneField("auth.User", on_delete=models.CASCADE, null=True, blank=True)
     role = models.IntegerField("Роль", choices=Role, default=Role.undefined)
+    opt_key = models.CharField(max_length=32, blank=True, default='')
+    otp_enabled = models.BooleanField(default=False) 
+
+    def generate_otp_key(self):
+        if not self.opt_key:
+            self.opt_key = pyotp.random_base32()
+            self.save(update_fields=['opt_key'])
+
+        return self.opt_key 
+
+    def get_otp_uri(self):
+        totp = pyotp.TOTP(self.generate_otp_key())
+        return totp.provisioning_uri(
+            name = self.user.username,
+            issuer_name='ArtMarket'
+        )
 
     def __str__(self):
         return self.user.username if self.user else f"Profile {self.id}"
-
 
 @receiver(post_save, sender=User)
 def on_user_create(sender, instance, created, *args, **kwargs):

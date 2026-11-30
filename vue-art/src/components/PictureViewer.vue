@@ -3,7 +3,6 @@ import { computed } from 'vue'
 
 const props = defineProps({
   item: { type: Object, required: true },
-  previewEnabled: { type: Boolean, default: true },
   idPrefix: { type: String, default: 'carousel' }
 })
 
@@ -23,7 +22,7 @@ const photos = computed(() => {
       <div  v-for="(photo, index) in photos" :key="photo.id"
         class="carousel-item" :class="{ active: index === 0 }">
         <img :src="photo.src" :alt="item.name"
-          class="image-preview" @click="previewEnabled && emit('preview', item)">
+          class="image-preview" @click= "emit('preview', item)">
       </div>
     </div>
 
