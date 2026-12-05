@@ -1,10 +1,15 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import axios from 'axios'
+import useProfileStore from '@/stores/profileStore'
 
+
+const profileStore = useProfileStore()
+const is_authenticated = computed(() => profileStore.is_authenticated)
 const props = defineProps({
   item: { type: Object, required: true },
   currentUser: {type: String, default: null}})
+
 const emit = defineEmits(['rate'])
 const auction = computed(() => props.item?.auction ?? null)
 const hasAuction = computed(() => auction.value !== null)

@@ -33,6 +33,7 @@ watch(() => profileStore.otpUri, async (uri) => {
 })
 </script>
 <template>
+    <notifications position="top right"/>
     <div class="d-flex justify-content-center p-4">
         <div v-if="profileStore.isAuthenticated">
             <h4>Вход выполнен</h4>

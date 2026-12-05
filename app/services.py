@@ -30,7 +30,7 @@ class ServiceAuction:
     def add_rate(auction_id, user, price):
         auction = Auction.objects.filter(id=auction_id).first()
         ServiceAuction.check_auc_time(auction)
-        currentPrice = auction.getCurrentPrice()
+        currentPrice = ServiceAuction.get_current_price(auction)
 
         price = Decimal(str(price))
         if price <= currentPrice:
@@ -38,6 +38,9 @@ class ServiceAuction:
 
         if auction.image.user_id == user.id:
             raise ValidationError('Нельзя делать ставки на собственную картину')
+
+        if auction is None:
+            raise ValidationError('Аукцион не найден')
 
         return Rate.objects.create(auction=auction, user=user, price=price)
 

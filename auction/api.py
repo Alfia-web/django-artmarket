@@ -23,7 +23,7 @@ import pyotp
 
 class PictureViewSet(viewsets.ModelViewSet):
     queryset = (Picture.objects
-        .select_related('user', 'genre', 'auction', 'auction__winner').pFetch_related('album_images').order_by('-id'))
+        .select_related('user', 'genre', 'auction', 'auction__winner').prefetch_related('album_images').order_by('-id'))
     serializer_class = PictureSerializer
     pagination_class = pagination.PageNumberPagination
     
@@ -243,6 +243,12 @@ class RateViewset(
     @action(detail=False, url_path="auction/(?P<auction_id>[^/.]+)", methods=['GET'])
     def get_rates(self, request, auction_id=None):
         auction = Auction.objects.filter(id=auction_id).first()
+
+        if auction is None:
+            return Response({
+                'MESSAGE': 'Аукцион не найден' 
+            }, status=404)
+
         rates = self.get_queryset().filter(auction_id=auction_id).order_by('-price')
         rates_data = []
 
@@ -266,7 +272,7 @@ class RateViewset(
         auction = serializer.validated_data['auction']
         price = serializer.validated_data['price']
 
-        rate = addRate(
+        rate = ServiceAuction.add_rate(
             auction.id, 
             request.user, 
             price)
@@ -291,9 +297,9 @@ class ProfileViewset(GenericViewSet):
         key = serializers.CharField()
         user_id = serializers.CharField()
 
-    class OTPRequired(BasePermission):
-        def has_permission(self, request, view):
-            return bool(request.user and cache.get('otp_good', False))
+    # class OTPRequired(BasePermission):
+    #     def has_permission(self, request, view):
+    #         return bool(request.user and cache.get('otp_good', False))
         
     @action(detail=False, url_path='otp-login', methods=['POST'], serializer_class=OTPSerializer, permission_classes=[])
     def otp_login(self, *args, **kwargs):        

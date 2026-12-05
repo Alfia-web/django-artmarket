@@ -2,9 +2,22 @@ import { defineStore } from "pinia"
 import {ref, onBeforeMount} from 'vue'
 import axios from 'axios'
 import Cookies from 'js-cookie'
+import { notify } from '@kyvg/vue3-notification'
+
+function handleOTPError(error){
+    const status = error.response?.status
+
+    if (status===400){
+        notify({
+            type: 'error',
+            title: 'Ошибка',
+            text: 'TOTP-код неверный или устарел',
+            })
+    }
+}
 
 const useProfileStore = defineStore('profileStore',()=>{
-    const isAuthenticated = ref(false)
+    const is_authenticated = ref(false)
     const username = ref()
     const isSuperuser = ref(false)
     const otpRequired = ref(false)
@@ -15,7 +28,7 @@ const useProfileStore = defineStore('profileStore',()=>{
     async function fetchMe() {
         axios.defaults.headers.common['X-CSRFToken'] = Cookies.get("csrftoken")
         const r = await axios.get("/api/profile/me/")
-        isAuthenticated.value = r.data.is_authenticated
+        is_authenticated.value = r.data.is_authenticated
         username.value = r.data.is_authenticated ? r.data.username : null
         isSuperuser.value = r.data.is_authenticated ? r.data.is_superuser : false
     }
@@ -59,19 +72,24 @@ const useProfileStore = defineStore('profileStore',()=>{
     }
 
     async function otpLogin(key) {
-        const r = await axios.post('/api/profile/otp-login/', {
-            key: key,
-            user_id: userId.value
-        })
+        try{ 
+            const r = await axios.post('/api/profile/otp-login/', {
+                key: key,
+                user_id: userId.value
+            })
 
-        if (r.data.success) {
-            otpRequired.value = false
-            userId.value = null
+            if (r.data.success) {
+                otpRequired.value = false
+                userId.value = null
 
-            await fetchMe()
+                await fetchMe()
+            }
+
+            return r.data
         }
-
-        return r.data
+        catch(error){
+            handleOTPError(error)
+        }
     }
 
     async function logout(params) {
@@ -80,7 +98,7 @@ const useProfileStore = defineStore('profileStore',()=>{
     }
 
     return{
-        isAuthenticated,
+        is_authenticated,
         username,
         fetchMe, 
         login,

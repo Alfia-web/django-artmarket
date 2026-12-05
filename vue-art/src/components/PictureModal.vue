@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onUnmounted, onMounted } from 'vue'
 import axios from 'axios'
 import { Modal } from 'bootstrap'
 import PictureViewer from '@/components/PictureViewer.vue'
@@ -15,6 +15,14 @@ function open(picture) {
   item.value = picture
   Modal.getOrCreateInstance(el.value).show()
 }
+
+onMounted (() => {
+  el.value.addEventListener('hidden.bs.modal',  item.value = null)
+})
+
+onUnmounted (() => {
+  el.value?.removeEventListener('hidden.bs.modal', item.value = null)
+})
 
 async function addRate(data) {
   await axios.post('/api/rates/', {
