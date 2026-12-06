@@ -11,7 +11,7 @@ import PictureViewer from '@/components/PictureViewer.vue'
 import PictureModal from '@/components/PictureModal.vue'
 import PictureEditModal from '@/components/PictureEditModal.vue'
 
-const {isAuthenticated} = storeToRefs(useProfileStore())
+const {is_authenticated} = storeToRefs(useProfileStore())
 const loading = ref(false)
 const images = ref([])
 const genres = ref([])
@@ -52,7 +52,7 @@ const canUpload = computed(() =>
 ) 
 
 async function fetchMyPictures(reset=true){
-    if(!isAuthenticated.value) {
+    if(!is_authenticated.value) {
       images.value = []
       page.value = 1
       hasNext.value = false
@@ -71,7 +71,7 @@ function loadMore() {
   return fetchMyPictures(false)
 }
 
-watch(isAuthenticated, fetchMyPictures, {immediate: true})
+watch(is_authenticated, fetchMyPictures, {immediate: true})
 
 async function fetchGenres(){
   loading.value = true;
