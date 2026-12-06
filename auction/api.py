@@ -19,7 +19,6 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment
 from rest_framework.exceptions import ValidationError
 import pyotp
-from datetime import datetime
 from rest_framework.permissions import IsAuthenticated
 from auction.permissions import IsOwnerOrSuperuser, IsSuperuser, OTPRequired
 from rest_framework.exceptions import PermissionDenied
@@ -70,7 +69,7 @@ class PictureViewSet(viewsets.ModelViewSet):
                 )
 
         picture = Picture.objects.get(pk=picture.pk)
-        return Response(self.get_serializer(picture).data)
+        return Response(self.get_serializer(picture).data, status=201)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -170,35 +169,16 @@ class AuctionViewset(
     def get_winner(self, request, pk=None):
         auction = self.get_object()
 
-        if timezone.now() < auction.end_time:
-            return Response(
-                {'error': 'Аукцион ещё не завершён'},
-            )
-
-        rate = ServiceAuction.get_auction_winner(auction)
-
-        if rate is None:
-            auction.winner = None
-            auction.save(update_fields=['winner'])
-
-            return Response({
-            'auction_id': auction.id,
-            'winner': None,
-            'message': 'На аукцион не поступило ставок'
-        })
-
-        auction.winner = rate.user
-        auction.save(update_fields=['winner'])
+        winner = ServiceAuction.assign_winner(auction.id)
 
         return Response({
             'auction_id': auction.id,
             'winner': {
-                'id': rate.user.id,
-                'username': rate.user.username
-            },
-            'winning_price': str(rate.price)
+                'id': winner.id,
+                'username': winner.username
+            } if winner else None
         })
-
+    
     @action(detail=False, url_path="raiting", methods=['GET'])
     def get_raiting(self, request):
         raiting = ServiceAuction.get_raiting()     
@@ -287,7 +267,6 @@ class RateViewset(
 
         return [AllowAny()]
 
-    permission_classes = [IsAuthenticated]
     queryset = Rate.objects.select_related('user', 'auction', 'auction__winner', 'auction__image')
     serializer_class = RateSerializer
 
@@ -296,9 +275,7 @@ class RateViewset(
         auction = Auction.objects.filter(id=auction_id).first()
 
         if auction is None:
-            return Response({
-                'MESSAGE': 'Аукцион не найден' 
-            }, status=404)
+            raise ValidationError('Аукцион не найден')
 
         rates = self.get_queryset().filter(auction_id=auction_id).order_by('-price')
         rates_data = []
@@ -328,7 +305,7 @@ class RateViewset(
             request.user, 
             price)
         
-        return Response(self.get_serializer(rate).data)
+        return Response(self.get_serializer(rate).data, 201)
 
 class GenreViewset(
     mixins.ListModelMixin,
@@ -347,8 +324,6 @@ class GenreViewset(
     serializer_class = GenreSerializer
 
 class ProfileViewset(GenericViewSet):
-    permission_classes = [IsAuthenticated, OTPRequired]
-
     class OTPSerializer(serializers.Serializer):
         key = serializers.CharField()
         user_id = serializers.CharField()
@@ -362,7 +337,7 @@ class ProfileViewset(GenericViewSet):
         user_id = self.request.session.get('otp_pending_user_id')
         pending_created = self.request.session.get('otp_pending_created')
 
-        if datetime.now().timestamp() - pending_created > 300:
+        if timezone.now().timestamp() - pending_created > 300:
             self.request.session.pop('otp_pending_user_id', None)
             self.request.session.pop('otp_pending_created', None)
             raise ValidationError('Время подтверждения истекло')
@@ -370,12 +345,8 @@ class ProfileViewset(GenericViewSet):
         success = False
 
         if user_id is None:
-            return Response({
-                'success': success,
-                'message': 'Время ожидания истекло. Войдите снова'
-            }, status=400)
+            raise ValidationError('Время ожидания истекло. Войдите снова')
 
-        user_id = self.request.session.get('otp_pending_user_id')
         user = User.objects.filter(id=user_id).first()
         profile = user.profile
         totp = pyotp.TOTP(profile.opt_key)
@@ -388,10 +359,6 @@ class ProfileViewset(GenericViewSet):
 
         django_login(self.request, user)
         self.request.session['otp_good'] = True
-
-        print('OTP LOGIN SESSION:', dict(self.request.session))
-        print('OTP LOGIN GOOD:', self.request.session.get('otp_good'))
-
         self.request.session.pop('otp_pending_user_id', None)
         self.request.session.pop('otp_pending_created', None)
         
@@ -445,7 +412,7 @@ class ProfileViewset(GenericViewSet):
         django_logout(self.request)
         self.request.session.pop('otp_good', None)
         self.request.session['otp_pending_user_id'] = user.id
-        self.request.session['otp_pending_created'] = datetime.now().timestamp()
+        self.request.session['otp_pending_created'] = timezone.now().timestamp()
 
         if not profile.otp_enabled:
             return Response({
@@ -475,7 +442,7 @@ class ProfileViewset(GenericViewSet):
         if not pending_user_id or not pending_created:
             raise ValidationError('Время подтверждения истекло')
 
-        if datetime.now().timestamp() - pending_created > 300:
+        if timezone.now().timestamp() - pending_created > 300:
             self.request.session.pop('otp_pending_user_id', None)
             self.request.session.pop('otp_pending_created', None)
             raise ValidationError('Время подтверждения истекло')
@@ -486,28 +453,20 @@ class ProfileViewset(GenericViewSet):
             raise ValidationError('Пользователь не найден')
 
         success = False
-        profile = user.profile
-
-        if profile.otp_enabled:
-            return Response({
-                'success': success,
-                'message': 'Аутентификатор уже подключён'
-            }, status=400)
-
+        profile = user.profile 
         totp = pyotp.TOTP(profile.opt_key)
+        
+        if profile.otp_enabled:
+            raise ValidationError('Аутентификатор уже подключён')
 
         if not totp.verify(key):
-            return Response({
-                'success': success,
-                'message': 'Неверный код'
-            }, status=400)
+            raise ValidationError('Неверный код')
 
         profile.otp_enabled = True
         profile.save(update_fields=['otp_enabled'])
 
         django_login(self.request, user)
         self.request.session['otp_good'] = True
-        print('CONFIRM OTP SESSION:', dict(self.request.session))
         self.request.session.pop('otp_pending_user_id', None)
         self.request.session.pop('otp_pending_created', None)
 

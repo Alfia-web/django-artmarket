@@ -28,21 +28,27 @@ class ServiceAuction:
     @staticmethod
     @transaction.atomic
     def add_rate(auction_id, user, price):
-        auction = Auction.objects.filter(id=auction_id).first()
+        auction = Auction.objects.select_for_update().filter(id=auction_id).first()
+
+        if auction is None:
+            raise ValidationError('Аукцион не найден')
+
         ServiceAuction.check_auc_time(auction)
         currentPrice = ServiceAuction.get_current_price(auction)
 
         price = Decimal(str(price))
+
         if price <= currentPrice:
             raise ValidationError("Ставка должна быть больше текущей цены")
 
         if auction.image.user_id == user.id:
             raise ValidationError('Нельзя делать ставки на собственную картину')
 
-        if auction is None:
-            raise ValidationError('Аукцион не найден')
-
-        return Rate.objects.create(auction=auction, user=user, price=price)
+        return Rate.objects.create(
+            auction=auction,
+            user=user,
+            price=price
+        )
 
     @staticmethod
     def check_picture_edit_permission(image, user):
@@ -91,3 +97,27 @@ class ServiceAuction:
             raiting[user_id]['auctions_won'] += 1
 
         return sorted(raiting.values(), key=ServiceAuction.sorted_raiting)
+
+    @staticmethod
+    @transaction.atomic
+    def assign_winner(auction_id):
+        auction = Auction.objects.select_for_update().filter(id=auction_id).first()
+
+        if auction is None:
+            raise ValidationError('Аукцион не найден')
+
+        if timezone.now() < auction.end_time:
+            return None
+
+        if auction.winner:
+            return auction.winner
+
+        rate = ServiceAuction.get_auction_winner(auction)
+
+        if rate is None:
+            return None
+
+        auction.winner = rate.user
+        auction.save(update_fields=['winner'])
+
+        return auction.winner

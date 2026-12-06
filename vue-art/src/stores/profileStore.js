@@ -93,7 +93,7 @@ const useProfileStore = defineStore('profileStore',()=>{
     }
 
     async function logout(params) {
-        await axios.post("api/profile/logout/")
+        await axios.post("/api/profile/logout/")
         fetchMe()
     }
 

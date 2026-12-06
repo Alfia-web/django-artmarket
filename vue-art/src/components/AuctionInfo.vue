@@ -211,10 +211,6 @@ defineExpose({ fetchRates })
             {{ status === 'finished' ? 'Продана за' : (ratesCount > 0 ? 'Текущая ставка' : 'Начальная ставка') }}
           </h6>
         </span>
-
-        <span class="rate-price">
-          {{ fmtPrice(status === 'finished' && auction.final_price ? auction.final_price : currentPrice) }}
-        </span>
       </div>
 
       <form v-if="status === 'active' && !isOwner && is_authenticated" class="rate-row" @submit.prevent="sendRate" >

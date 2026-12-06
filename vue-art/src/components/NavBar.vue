@@ -8,7 +8,7 @@ const{
     username
 } = storeToRefs(profileStore)
 
-async function onLogoutButtonClick(params) {
+async function onLogoutButtonClick() {
     profileStore.logout()
 }
 
