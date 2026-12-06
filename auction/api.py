@@ -326,15 +326,15 @@ class ProfileViewset(GenericViewSet):
         user = User.objects.filter(id=user_id).first()
         profile = user.profile
         totp = pyotp.TOTP(profile.opt_key)
-        
+
         if not totp.verify(key):
             return Response({
                 'success': False,
                 'message': 'Неверный код'
             }, status=400)
 
-        request.session.pop('otp_pending_user_id', None)
-        request.session.pop('otp_pending_created', None)
+        self.request.session.pop('otp_pending_user_id', None)
+        self.request.session.pop('otp_pending_created', None)
         django_login(self.request, user)
 
         return Response({
@@ -383,8 +383,6 @@ class ProfileViewset(GenericViewSet):
                 'success': False
             }, status=400)
 
-        user_id = self.request.session.get('otp_pending_user_id')
-        user = User.objects.filter(id=user_id).first()
         profile = user.profile
 
         # записываем данные
