@@ -20,12 +20,25 @@ from openpyxl.styles import Font, Alignment
 from rest_framework.exceptions import ValidationError
 import pyotp
 from datetime import datetime
+from rest_framework.permissions import IsAuthenticated
+from auction.permissions import IsOwnerOrSuperuser, IsSuperuser, OTPRequired
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
 
 class PictureViewSet(viewsets.ModelViewSet):
     queryset = (Picture.objects
         .select_related('user', 'genre', 'auction', 'auction__winner').prefetch_related('album_images').order_by('-id'))
     serializer_class = PictureSerializer
     pagination_class = pagination.PageNumberPagination
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'destroy']:
+            return [OTPRequired(), IsOwnerOrSuperuser()]
+
+        if self.action == 'my_picture':
+            return [OTPRequired()]
+
+        return [AllowAny()]
     
     def create(self, request, *args, **kwargs):
         files = request.FILES.getlist('photos')
@@ -87,7 +100,7 @@ class PictureViewSet(viewsets.ModelViewSet):
         ServiceAuction.check_picture_edit_permission(image, request.user)
         return super().destroy(request, *args, **kwargs)
 
-    @action(detail=False, url_path="my", methods=['GET'], permission_classes=[IsAuthenticated])
+    @action(detail=False, url_path="my", methods=['GET'])
     def my_picture(self, request):
         user_pictures = self.get_queryset().filter(user=request.user)
         page = self.paginate_queryset(user_pictures)
@@ -102,6 +115,31 @@ class AlbumImageViewSet(viewsets.ModelViewSet):
     queryset = Image.objects.all()
     serializer_class = AlbumImageSerializer
 
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'destroy']:
+            return [OTPRequired(), IsOwnerOrSuperuser()]
+
+        return [AllowAny()]
+
+    def perform_create(self, serializer):
+        picture = serializer.validated_data['picture']
+
+        if picture.user_id != self.request.user.id and not self.request.user.is_superuser:
+            raise PermissionDenied("Нельзя добавлять фотографии в чужой альбом")
+
+        serializer.save()
+
+    def perform_update(self, serializer):
+        picture = serializer.validated_data.get(
+            'picture',
+            self.get_object().picture
+        )
+
+        if picture.user_id != self.request.user.id and not self.request.user.is_superuser:
+            raise PermissionDenied("Нельзя перемещать фотографии в чужой альбом")
+
+        serializer.save()
+
 class AuctionViewset(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -110,6 +148,21 @@ class AuctionViewset(
     mixins.UpdateModelMixin,
     GenericViewSet
     ):
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'destroy']:
+            return [OTPRequired(), IsOwnerOrSuperuser()]
+
+        return [AllowAny()]
+
+    def perform_create(self, serializer):
+        image = serializer.validated_data['image']
+
+        if image.user_id != self.request.user.id and not self.request.user.is_superuser:
+            raise PermissionDenied("Нельзя создавать аукцион для чужой картины")
+
+        serializer.save()
+
     queryset = Auction.objects.select_related('winner', 'image')
     serializer_class = AuctionSerializer
     
@@ -219,22 +272,20 @@ class AuctionViewset(
         response['Content-Disposition'] = 'attachment; filename=raiting.docx'
         return response
 
-class UserViewset(
-    mixins.ListModelMixin,
-    mixins.CreateModelMixin, 
-    mixins.DestroyModelMixin,
-    mixins.UpdateModelMixin,
-    GenericViewSet):
-
-    queryset = User.objects.all()
-    serializer_class = UserSerializer
-
 class RateViewset(
     mixins.ListModelMixin,
     mixins.CreateModelMixin, 
     mixins.DestroyModelMixin,
-    mixins.UpdateModelMixin,
     GenericViewSet):
+
+    def get_permissions(self):
+        if self.action == 'create':
+            return [OTPRequired()]
+
+        if self.action == 'destroy':
+            return [OTPRequired(), IsOwnerOrSuperuser()]
+
+        return [AllowAny()]
 
     permission_classes = [IsAuthenticated]
     queryset = Rate.objects.select_related('user', 'auction', 'auction__winner', 'auction__image')
@@ -286,19 +337,21 @@ class GenreViewset(
     mixins.UpdateModelMixin,
     GenericViewSet):
 
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'destroy']:
+            return [OTPRequired(), IsSuperuser()]
+
+        return [AllowAny()]
+
     queryset = Genre.objects.all()
     serializer_class = GenreSerializer
 
 class ProfileViewset(GenericViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, OTPRequired]
 
     class OTPSerializer(serializers.Serializer):
         key = serializers.CharField()
         user_id = serializers.CharField()
-
-    # class OTPRequired(BasePermission):
-    #     def has_permission(self, request, view):
-    #         return bool(request.user and cache.get('otp_good', False))
         
     @action(detail=False, url_path='otp-login', methods=['POST'], serializer_class=OTPSerializer, permission_classes=[])
     def otp_login(self, *args, **kwargs):        
@@ -333,10 +386,15 @@ class ProfileViewset(GenericViewSet):
                 'message': 'Неверный код'
             }, status=400)
 
+        django_login(self.request, user)
+        self.request.session['otp_good'] = True
+
+        print('OTP LOGIN SESSION:', dict(self.request.session))
+        print('OTP LOGIN GOOD:', self.request.session.get('otp_good'))
+
         self.request.session.pop('otp_pending_user_id', None)
         self.request.session.pop('otp_pending_created', None)
-        django_login(self.request, user)
-
+        
         return Response({
             'success': True
         })
@@ -366,7 +424,7 @@ class ProfileViewset(GenericViewSet):
 
         return Response(data)
 
-    @action(detail=False, url_path="logout", methods=['POST'])
+    @action(detail=False, url_path="logout", methods=['POST'], permission_classes=[])
     def logout(self, *args, **kwargs):
         django_logout(self.request)
         return Response()
@@ -384,8 +442,8 @@ class ProfileViewset(GenericViewSet):
             }, status=400)
 
         profile = user.profile
-
-        # записываем данные
+        django_logout(self.request)
+        self.request.session.pop('otp_good', None)
         self.request.session['otp_pending_user_id'] = user.id
         self.request.session['otp_pending_created'] = datetime.now().timestamp()
 
@@ -428,12 +486,6 @@ class ProfileViewset(GenericViewSet):
             raise ValidationError('Пользователь не найден')
 
         success = False
-
-        if user is None:
-            return Response({
-                'success': success
-            }, status=400)
-
         profile = user.profile
 
         if profile.otp_enabled:
@@ -442,7 +494,6 @@ class ProfileViewset(GenericViewSet):
                 'message': 'Аутентификатор уже подключён'
             }, status=400)
 
-        profile = user.profile
         totp = pyotp.TOTP(profile.opt_key)
 
         if not totp.verify(key):
@@ -455,12 +506,12 @@ class ProfileViewset(GenericViewSet):
         profile.save(update_fields=['otp_enabled'])
 
         django_login(self.request, user)
+        self.request.session['otp_good'] = True
+        print('CONFIRM OTP SESSION:', dict(self.request.session))
         self.request.session.pop('otp_pending_user_id', None)
         self.request.session.pop('otp_pending_created', None)
 
         return Response({
             'success': True
         })
-    
-
-      
+        
