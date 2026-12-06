@@ -17,9 +17,9 @@ from app.services import ServiceAuction
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment
-from django.core.cache import cache
-from rest_framework.permissions import BasePermission
+from rest_framework.exceptions import ValidationError
 import pyotp
+from datetime import datetime
 
 class PictureViewSet(viewsets.ModelViewSet):
     queryset = (Picture.objects
@@ -291,7 +291,6 @@ class GenreViewset(
 
 class ProfileViewset(GenericViewSet):
     permission_classes = [IsAuthenticated]
-    #queryset = User.objects.all().order_by('id')
 
     class OTPSerializer(serializers.Serializer):
         key = serializers.CharField()
@@ -307,8 +306,14 @@ class ProfileViewset(GenericViewSet):
         serializer.is_valid(raise_exception=True)
 
         key = serializer.validated_data['key']
-        pending_user_id = serializer.validated_data['user_id']
-        user_id = cache.get(f'otp_pending_{pending_user_id}')
+        user_id = self.request.session.get('otp_pending_user_id')
+        pending_created = self.request.session.get('otp_pending_created')
+
+        if datetime.now().timestamp() - pending_created > 300:
+            self.request.session.pop('otp_pending_user_id', None)
+            self.request.session.pop('otp_pending_created', None)
+            raise ValidationError('Время подтверждения истекло')
+        
         success = False
 
         if user_id is None:
@@ -317,23 +322,20 @@ class ProfileViewset(GenericViewSet):
                 'message': 'Время ожидания истекло. Войдите снова'
             }, status=400)
 
+        user_id = self.request.session.get('otp_pending_user_id')
         user = User.objects.filter(id=user_id).first()
-        if user is None:
-            return Response({
-                'success': False,
-                'message': 'Пользователь не найден'
-            }, status=400)
-
         profile = user.profile
         totp = pyotp.TOTP(profile.opt_key)
+        
         if not totp.verify(key):
             return Response({
                 'success': False,
                 'message': 'Неверный код'
             }, status=400)
 
+        request.session.pop('otp_pending_user_id', None)
+        request.session.pop('otp_pending_created', None)
         django_login(self.request, user)
-        cache.delete(f'otp_pending_{user_id}')
 
         return Response({
             'success': True
@@ -381,12 +383,13 @@ class ProfileViewset(GenericViewSet):
                 'success': False
             }, status=400)
 
+        user_id = self.request.session.get('otp_pending_user_id')
+        user = User.objects.filter(id=user_id).first()
         profile = user.profile
 
-        cache.set(
-            f'otp_pending_{user.id}', 
-            user.id, 300 
-        )
+        # записываем данные
+        self.request.session['otp_pending_user_id'] = user.id
+        self.request.session['otp_pending_created'] = datetime.now().timestamp()
 
         if not profile.otp_enabled:
             return Response({
@@ -410,18 +413,23 @@ class ProfileViewset(GenericViewSet):
             return Response(serializer.errors, status=400)
 
         key = serializer.validated_data['key']
-        pending_token = serializer.validated_data['user_id']
-        user_id = cache.get(f'otp_pending_{pending_token}')
+        pending_user_id = self.request.session.get('otp_pending_user_id')
+        pending_created = self.request.session.get('otp_pending_created')
+
+        if not pending_user_id or not pending_created:
+            raise ValidationError('Время подтверждения истекло')
+
+        if datetime.now().timestamp() - pending_created > 300:
+            self.request.session.pop('otp_pending_user_id', None)
+            self.request.session.pop('otp_pending_created', None)
+            raise ValidationError('Время подтверждения истекло')
+
+        user = User.objects.filter(id=pending_user_id).first()
+
+        if user is None:
+            raise ValidationError('Пользователь не найден')
 
         success = False
-
-        if user_id is None:
-            return Response({
-                'success': success,
-                'message': 'Время подтверждения истекло'
-            }, status=400)
-
-        user = User.objects.filter(id=user_id).first()
 
         if user is None:
             return Response({
@@ -449,11 +457,12 @@ class ProfileViewset(GenericViewSet):
         profile.save(update_fields=['otp_enabled'])
 
         django_login(self.request, user)
-
-        cache.delete(f'otp_pending_{pending_token}')
+        self.request.session.pop('otp_pending_user_id', None)
+        self.request.session.pop('otp_pending_created', None)
 
         return Response({
             'success': True
         })
+    
 
       
