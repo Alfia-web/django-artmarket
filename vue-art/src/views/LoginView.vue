@@ -28,7 +28,6 @@ watch(() => profileStore.otpUri, async (uri) => {
         qrCodeImage.value = null
         return
     }
-
     qrCodeImage.value = await QRCode.toDataURL(uri)
 })
 </script>
@@ -38,10 +37,8 @@ watch(() => profileStore.otpUri, async (uri) => {
         <div v-if="profileStore.is_authenticated">
             <h4>Вход выполнен</h4>
         </div>
-        <form
-            v-else-if="!profileStore.otpRequired && !profileStore.otpFirstRequired"
-            style="width: 350px"
-            @submit.prevent.stop="onLoginClick">
+        <form v-else-if="!profileStore.otpRequired && !profileStore.otpFirstRequired"
+            style="width: 350px" @submit.prevent.stop="onLoginClick">
             <div class="mb-3">
                 <label class="form-label">Логин</label>
                 <input
@@ -49,7 +46,6 @@ watch(() => profileStore.otpUri, async (uri) => {
                     class="form-control"
                     v-model="username">
             </div>
-
             <div class="mb-3">
                 <label class="form-label">Пароль</label>
                 <input
@@ -58,7 +54,6 @@ watch(() => profileStore.otpUri, async (uri) => {
                     class="form-control"
                     v-model="password">
             </div>
-
             <button type="submit" class="btn btn-primary">
                 Войти
             </button>
@@ -68,45 +63,33 @@ watch(() => profileStore.otpUri, async (uri) => {
             style="width: 350px"
             @submit.prevent.stop="onOtpClick">
             <div class="mb-3">
-
-                <h4 v-if="profileStore.otpSetupRequired">
+                <h4 v-if="profileStore.otpFirstRequired">
                     Подключение аутентификатора
                 </h4>
-
                 <h4 v-else>
                     Подтверждение входа
                 </h4>
-
                 <div v-if="profileStore.otpFirstRequired">
                     <p>Отсканируйте QR-код приложением-аутентификатором:</p>
-
                     <img
                         v-if="qrCodeImage"
                         :src="qrCodeImage"
                         alt="QR-код для подключения аутентификатора"
-                        width="220"
-                    />
-
+                        width="220"/>
                     <p class="mt-3">
                         После сканирования введите код из приложения
                     </p>
                 </div>
-
                 <label class="form-label mt-3">
                     Введите одноразовый код
                 </label>
-
                 <input
                     required
                     class="form-control"
                     v-model="otpCode"
                     inputmode="numeric"
-                    maxlength="6"
-                    autocomplete="one-time-code"
-                    placeholder="123456"
-                >
+                    maxlength="6">
             </div>
-
             <button type="submit" class="btn btn-primary">
                 Подтвердить
             </button>

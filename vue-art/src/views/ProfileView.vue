@@ -6,12 +6,13 @@ import "bootstrap/dist/css/bootstrap.min.css"
 import { Modal } from "bootstrap"
 import '../assets/style.scss'
 import useProfileStore from '@/stores/profileStore'
-import { storeToRefs } from 'pinia'
 import PictureViewer from '@/components/PictureViewer.vue'
 import PictureModal from '@/components/PictureModal.vue'
 import PictureEditModal from '@/components/PictureEditModal.vue'
 
-const {is_authenticated} = storeToRefs(useProfileStore())
+const profileStore = useProfileStore()
+const is_authenticated = computed(
+    () => profileStore.is_authenticated)
 const loading = ref(false)
 const images = ref([])
 const genres = ref([])
@@ -32,14 +33,12 @@ const isUploading = ref(false)
 let nextId = 0
 const pictureModal = ref(null)
 
-
 function onImagePreviewClick(item) {
   pictureModal.value.open(item)
 }
 
 const albumCreateModalElement = ref(null)
 const moreInput = ref(null) 
-
 const canUpload = computed(() =>
   selectedFiles.value.length > 0 &&
   imageToAdd.value.name.trim() !== '' &&
@@ -47,8 +46,7 @@ const canUpload = computed(() =>
   imageToAdd.value.start_price > 0 &&
   imageToAdd.value.start_time !== '' &&
   imageToAdd.value.end_time !== '' &&
-  new Date(imageToAdd.value.end_time) >
-      new Date(imageToAdd.value.start_time)
+  new Date(imageToAdd.value.end_time) > new Date(imageToAdd.value.start_time)
 ) 
 
 async function fetchMyPictures(reset=true){
@@ -76,7 +74,6 @@ watch(is_authenticated, fetchMyPictures, {immediate: true})
 async function fetchGenres(){
   loading.value = true;
   const r = await axios.get('/api/genres/');
-  console.log(r.data)
   genres.value = r.data.results;
   loading.value = false;
 }
@@ -175,7 +172,6 @@ const minDateTime = computed(() => {
   now.setMinutes(now.getMinutes() - now.getTimezoneOffset())
   return now.toISOString().slice(0, 16)
 })
-
 </script>
 
 <template>
@@ -186,7 +182,7 @@ const minDateTime = computed(() => {
         <div class="col-auto">
           <div class="form-floating">
             <input type="file" class="form-control" 
-            accept="image/*" multiple @change="onFileChange">
+            accept="image/*" multiple @change="onFileChange($event)">
             <label>Добавить новую картинку или альбом </label>
           </div>
         </div>

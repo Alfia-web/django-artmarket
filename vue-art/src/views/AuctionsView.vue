@@ -9,7 +9,7 @@ import PictureModal from '@/components/PictureModal.vue'
 import useProfileStore from '@/stores/profileStore'
 import PictureEditModal from '@/components/PictureEditModal.vue'
 
-const editModal = ref(null)
+const editModal = ref(null) 
 const profileStore = useProfileStore()
 const isSuperuser = computed(() => profileStore.isSuperuser)
 const images = ref([])
@@ -36,7 +36,7 @@ async function fetchImages(reset = true) {
     }) 
   page.value = nextPage
   images.value = reset ? r.data.results : [...images.value, ...r.data.results]
-  hasNext.value = !!r.data.next
+  hasNext.value = Boolean(r.data.next)
   loading.value = false
 }
 
@@ -67,7 +67,6 @@ onBeforeMount(() => {
   fetchGenres()
   fetchImages()
 })
-
 </script>
 
 <template>
@@ -103,10 +102,10 @@ onBeforeMount(() => {
         <div class="img-wrapper">
           <PictureViewer :item="item" @preview="onImagePreviewClick" />
              <div v-if="isSuperuser" class="img-actions" @click.stop">
-              <button type="button" class="btn btn-success" @click="editModal.open(item)"">
+              <button type="button" class="btn btn-success" @click="editModal.open(item)">
                 <i class="bi bi-pen"></i>
               </button>
-              <button type="button" class="btn btn-danger" @click.stop="onRemoveClick(item)" >
+              <button type="button" class="btn btn-danger" @click="onRemoveClick(item)" >
                 <i class="bi bi-x"></i>
               </button>
             </div>
@@ -120,12 +119,12 @@ onBeforeMount(() => {
     </div>
 
     <div class="text-center my-3" v-if="hasNext">
-      <button class="btn btn-outline-primary" :disabled="loading" @click="loadMore">
+      <button class="btn btn-outline-primary"  @click="loadMore">
         Показать ещё
       </button>
     </div>
 
-    <PictureModal ref="pictureModal" :current-user="profileStore.username" />
+    <PictureModal ref="pictureModal" :disabled="loading" :current-user="profileStore.username" />
     <PictureEditModal ref="editModal" :genres="genres" @update="fetchImages"/>
   </div>
 </template>

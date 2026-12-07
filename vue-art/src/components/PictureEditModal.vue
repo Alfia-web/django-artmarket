@@ -6,7 +6,6 @@ import { Modal } from 'bootstrap'
 const props = defineProps({
     genres:{ type: Array }
 })
-
 const emit = defineEmits(['update']) 
 const modalElement = ref(null)
 const addPhotosInput = ref(null)

@@ -3,13 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import axios from 'axios'
 import useProfileStore from '@/stores/profileStore'
 
-
 const profileStore = useProfileStore()
 const is_authenticated = computed(() => profileStore.is_authenticated)
 const props = defineProps({
   item: { type: Object, required: true },
   currentUser: {type: String, default: null}})
-
 const emit = defineEmits(['rate'])
 const auction = computed(() => props.item?.auction ?? null)
 const hasAuction = computed(() => auction.value !== null)
@@ -17,7 +15,6 @@ const isOwner = computed(() => {
   return props.item.user === props.currentUser
 })
 const now = ref(Date.now())
-
 let timer = null
 onMounted(() => {
   timer = setInterval(() => now.value = Date.now(), 1000)
@@ -210,6 +207,10 @@ defineExpose({ fetchRates })
           <h6 class="section-title mt-4">
             {{ status === 'finished' ? 'Продана за' : (ratesCount > 0 ? 'Текущая ставка' : 'Начальная ставка') }}
           </h6>
+        </span>
+
+        <span class="rate-price">
+          {{ fmtPrice(status === 'finished' && auction.final_price ? auction.final_price : currentPrice) }}
         </span>
       </div>
 

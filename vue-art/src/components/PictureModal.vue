@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onUnmounted, onMounted } from 'vue'
+import { ref, onBeforeUnmount, onMounted } from 'vue'
 import axios from 'axios'
 import { Modal } from 'bootstrap'
 import PictureViewer from '@/components/PictureViewer.vue'
@@ -7,7 +7,7 @@ import AuctionInfo  from '@/components/AuctionInfo.vue'
 import useProfileStore from '@/stores/profileStore'
 
 const profileStore = useProfileStore()
-const el = ref(null)
+const el = ref(null) 
 const item = ref(null)
 const auctionInfo = ref(null)
 
@@ -16,12 +16,16 @@ function open(picture) {
   Modal.getOrCreateInstance(el.value).show()
 }
 
-onMounted (() => {
-  el.value.addEventListener('hidden.bs.modal',  item.value = null)
+function clearItem() {
+  item.value = null
+}
+
+onMounted(() => {
+  el.value.addEventListener('hidden.bs.modal', clearItem)
 })
 
-onUnmounted (() => {
-  el.value?.removeEventListener('hidden.bs.modal', item.value = null)
+onBeforeUnmount(() => {
+  el.value?.removeEventListener('hidden.bs.modal', clearItem)
 })
 
 async function addRate(data) {
