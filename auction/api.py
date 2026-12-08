@@ -1,5 +1,3 @@
-from io import BytesIO
-from docx import Document
 from django.db import transaction
 from django.http import HttpResponse
 from rest_framework.viewsets import GenericViewSet
@@ -15,8 +13,6 @@ from rest_framework import mixins, viewsets
 from rest_framework import pagination
 from app.services import ServiceAuction
 from django.utils import timezone
-from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment
 from rest_framework.exceptions import ValidationError
 import pyotp
 from rest_framework.permissions import IsAuthenticated
@@ -31,7 +27,7 @@ class PictureViewSet(viewsets.ModelViewSet):
     pagination_class = pagination.PageNumberPagination
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'destroy']:
+        if self.action in ['create', 'update', 'destroy', 'partial_update']:
             return [OTPRequired(), IsOwnerOrSuperuser()]
 
         if self.action == 'my_picture':
@@ -89,16 +85,6 @@ class PictureViewSet(viewsets.ModelViewSet):
 
         return queryset
 
-    def update(self, request, *args, **kwargs):
-        image = self.get_object()
-        ServiceAuction.check_picture_edit_permission(image, request.user)
-        return super().update(request, *args, **kwargs)
-
-    def destroy(self, request, *args, **kwargs):
-        image = self.get_object()
-        ServiceAuction.check_picture_edit_permission(image, request.user)
-        return super().destroy(request, *args, **kwargs)
-
     @action(detail=False, url_path="my", methods=['GET'])
     def my_picture(self, request):
         user_pictures = self.get_queryset().filter(user=request.user)
@@ -115,7 +101,7 @@ class AlbumImageViewSet(viewsets.ModelViewSet):
     serializer_class = AlbumImageSerializer
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'destroy']:
+        if self.action in ['create', 'update', 'destroy', 'partial_update']:
             return [OTPRequired(), IsOwnerOrSuperuser()]
 
         return [AllowAny()]
@@ -135,7 +121,7 @@ class AlbumImageViewSet(viewsets.ModelViewSet):
         )
 
         if picture.user_id != self.request.user.id and not self.request.user.is_superuser:
-            raise PermissionDenied("Нельзя перемещать фотографии в чужой альбом")
+            raise PermissionDenied("Нельзя добавлять фотографии в чужой альбом")
 
         serializer.save()
 
@@ -145,22 +131,13 @@ class AuctionViewset(
     mixins.CreateModelMixin,
     mixins.DestroyModelMixin,
     mixins.UpdateModelMixin,
-    GenericViewSet
-    ):
+    GenericViewSet):
 
     def get_permissions(self):
         if self.action in ['create', 'update', 'destroy']:
             return [OTPRequired(), IsOwnerOrSuperuser()]
 
         return [AllowAny()]
-
-    def perform_create(self, serializer):
-        image = serializer.validated_data['image']
-
-        if image.user_id != self.request.user.id and not self.request.user.is_superuser:
-            raise PermissionDenied("Нельзя создавать аукцион для чужой картины")
-
-        serializer.save()
 
     queryset = Auction.objects.select_related('winner', 'image')
     serializer_class = AuctionSerializer
@@ -185,35 +162,8 @@ class AuctionViewset(
         return Response(raiting)   
 
     @action(detail=False, url_path="raiting/export/excel", methods=['GET'])
-    def export_exele(self, request):
-        raiting = ServiceAuction.get_raiting() 
-
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.title = 'Рейтинг покупателей'
-
-        sheet.append([
-            'Место',
-            'Пользователь',
-            'Количество выигрышей',
-            'Общая сумма покупок'
-        ])
-
-        for index, user in enumerate(raiting, start=1):
-            sheet.append([
-                index, 
-                user['username'],
-                user['auctions_won'],
-                float(user['total_spent'])
-            ])
-
-        for cell in sheet[1]:
-            cell.font = Font(bold=True)
-            cell.alignment = Alignment(horizontal='center')
-
-        file = BytesIO()
-        workbook.save(file)
-        file.seek(0)
+    def export_excel(self, request):   
+        file = ServiceAuction.export_excel()
 
         response = HttpResponse(file.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = 'attachment; filename=raiting.xlsx'
@@ -221,32 +171,7 @@ class AuctionViewset(
 
     @action(detail=False, url_path="raiting/export/word", methods=['GET'])
     def export_word(self, request):
-        raiting = ServiceAuction.get_raiting() 
-
-        document = Document()
-        document.add_heading('Рейтинг покупателей', level=1)
-        table = document.add_table(rows=1, cols = 4)
-
-        headers = ([
-            'Место',
-            'Пользователь',
-            'Количество выигрышей',
-            'Общая сумма покупок'
-        ])
-
-        for index, header in enumerate(headers):
-            table.rows[0].cells[index].text = header
-
-        for index, user in enumerate(raiting, start=1):
-            cells = table.add_row().cells
-            cells[0].text = str(index)
-            cells[1].text = user['username']
-            cells[2].text = str(user['auctions_won'])
-            cells[3].text = str(user['total_spent'])
-
-        file = BytesIO()
-        document.save(file)
-        file.seek(0)
+        file = ServiceAuction.export_word()
 
         response = HttpResponse(file.getvalue(), content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
         response['Content-Disposition'] = 'attachment; filename=raiting.docx'

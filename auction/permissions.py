@@ -1,7 +1,8 @@
 from rest_framework.permissions import BasePermission
 from auction.models import Picture, Auction, Rate, Image
 from django.utils import timezone
-
+from rest_framework.exceptions import PermissionDenied
+ 
 class IsSuperuser(BasePermission):
     def has_permission(self, request, view):
         return bool(
@@ -19,7 +20,20 @@ class IsOwnerOrSuperuser(BasePermission):
             return True
 
         if isinstance(obj, Picture):
-            return obj.user_id == request.user.id
+            if obj.user_id != request.user.id:
+                raise PermissionDenied(
+                    "Нельзя изменять чужую картину"
+                )
+
+            if Auction.objects.filter(
+                image=obj,
+                start_time__lte=timezone.now()
+            ).exists():
+                raise PermissionDenied(
+                    "Нельзя изменять или удалять картину после начала торгов"
+                )
+
+            return True
 
         if isinstance(obj, Auction):
             return(

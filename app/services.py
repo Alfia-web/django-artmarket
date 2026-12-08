@@ -4,6 +4,10 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.exceptions import PermissionDenied
 from auction.models import Auction, Rate
+from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
+from io import BytesIO
+from docx import Document
 
 class ServiceAuction:
     @staticmethod
@@ -121,3 +125,62 @@ class ServiceAuction:
         auction.save(update_fields=['winner'])
 
         return auction.winner
+
+    def export_exele(self, request):
+        raiting = ServiceAuction.get_raiting() 
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Рейтинг покупателей'
+
+        sheet.append([
+            'Место',
+            'Пользователь',
+            'Количество выигрышей',
+            'Общая сумма покупок'
+        ])
+
+        for index, user in enumerate(raiting, start=1):
+            sheet.append([
+                index, 
+                user['username'],
+                user['auctions_won'],
+                float(user['total_spent'])
+            ])
+
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal='center')
+
+        file = BytesIO()
+        workbook.save(file)
+        file.seek(0)
+
+    def export_word(self, request):
+        raiting = ServiceAuction.get_raiting() 
+
+        document = Document()
+        document.add_heading('Рейтинг покупателей', level=1)
+        table = document.add_table(rows=1, cols = 4)
+
+        headers = ([
+            'Место',
+            'Пользователь',
+            'Количество выигрышей',
+            'Общая сумма покупок'
+        ])
+
+        for index, header in enumerate(headers):
+            table.rows[0].cells[index].text = header
+
+        for index, user in enumerate(raiting, start=1):
+            cells = table.add_row().cells
+            cells[0].text = str(index)
+            cells[1].text = user['username']
+            cells[2].text = str(user['auctions_won'])
+            cells[3].text = str(user['total_spent'])
+
+        file = BytesIO()
+        document.save(file)
+        file.seek(0)
+    
