@@ -8,14 +8,12 @@ from rest_framework.response import Response
 from django.contrib.auth import logout as django_logout
 from django.contrib.auth import login as django_login
 from django.contrib.auth import authenticate
-from rest_framework.permissions import IsAuthenticated
 from rest_framework import mixins, viewsets
 from rest_framework import pagination
 from app.services import ServiceAuction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 import pyotp
-from rest_framework.permissions import IsAuthenticated
 from auction.permissions import IsOwnerOrSuperuser, IsSuperuser, OTPRequired
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
@@ -134,10 +132,20 @@ class AuctionViewset(
     GenericViewSet):
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'destroy']:
+        if self.action in ['create', 'update', 'destroy', 'partial_update']:
             return [OTPRequired(), IsOwnerOrSuperuser()]
 
         return [AllowAny()]
+
+    def perform_create(self, serializer):
+        image = serializer.validated_data['image']
+
+        if image.user_id != self.request.user.id and not self.request.user.is_superuser:
+            raise PermissionDenied(
+                "Нельзя создавать аукцион для чужой картины"
+            )
+
+        serializer.save()
 
     queryset = Auction.objects.select_related('winner', 'image')
     serializer_class = AuctionSerializer
@@ -195,6 +203,20 @@ class RateViewset(
     queryset = Rate.objects.select_related('user', 'auction', 'auction__winner', 'auction__image')
     serializer_class = RateSerializer
 
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        auction = serializer.validated_data['auction']
+        price = serializer.validated_data['price']
+
+        rate = ServiceAuction.add_rate(
+            auction.id, 
+            request.user, 
+            price)
+        
+        return Response(self.get_serializer(rate).data, 201)
+
+
     @action(detail=False, url_path="auction/(?P<auction_id>[^/.]+)", methods=['GET'])
     def get_rates(self, request, auction_id=None):
         auction = Auction.objects.filter(id=auction_id).first()
@@ -218,19 +240,6 @@ class RateViewset(
             'current_price': str(ServiceAuction.get_current_price(auction)),
             'rates': rates_data
         })
-
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        auction = serializer.validated_data['auction']
-        price = serializer.validated_data['price']
-
-        rate = ServiceAuction.add_rate(
-            auction.id, 
-            request.user, 
-            price)
-        
-        return Response(self.get_serializer(rate).data, 201)
 
 class GenreViewset(
     mixins.ListModelMixin,
@@ -266,8 +275,6 @@ class ProfileViewset(GenericViewSet):
             self.request.session.pop('otp_pending_user_id', None)
             self.request.session.pop('otp_pending_created', None)
             raise ValidationError('Время подтверждения истекло')
-        
-        success = False
 
         if user_id is None:
             raise ValidationError('Время ожидания истекло. Войдите снова')
@@ -367,17 +374,11 @@ class ProfileViewset(GenericViewSet):
         if not pending_user_id or not pending_created:
             raise ValidationError('Время подтверждения истекло')
 
-        if timezone.now().timestamp() - pending_created > 300:
-            self.request.session.pop('otp_pending_user_id', None)
-            self.request.session.pop('otp_pending_created', None)
-            raise ValidationError('Время подтверждения истекло')
-
         user = User.objects.filter(id=pending_user_id).first()
 
         if user is None:
             raise ValidationError('Пользователь не найден')
 
-        success = False
         profile = user.profile 
         totp = pyotp.TOTP(profile.opt_key)
         

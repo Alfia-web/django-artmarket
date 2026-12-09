@@ -6,7 +6,7 @@ import { notify } from '@kyvg/vue3-notification'
 
 function handleOTPError(error){
     const status = error.response?.status
-
+    console.log(error)
     if (status===400){
         notify({
             type: 'error',

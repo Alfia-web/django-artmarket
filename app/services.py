@@ -2,7 +2,6 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
-from rest_framework.exceptions import PermissionDenied
 from auction.models import Auction, Rate
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment
@@ -32,7 +31,7 @@ class ServiceAuction:
     @staticmethod
     @transaction.atomic
     def add_rate(auction_id, user, price):
-        auction = Auction.objects.select_for_update().filter(id=auction_id).first()
+        auction = Auction.objects.filter(id=auction_id).first()
 
         if auction is None:
             raise ValidationError('Аукцион не найден')
@@ -53,16 +52,6 @@ class ServiceAuction:
             user=user,
             price=price
         )
-
-    @staticmethod
-    def check_picture_edit_permission(image, user):
-        if user.is_superuser: return
-
-        if image.user_id != user.id:
-            raise PermissionDenied("Нельзя изменять чужую картину")
-
-        if Auction.objects.filter(image=image, start_time__lte=timezone.now()).exists():
-            raise PermissionDenied('Нельзя изменять или удалять картину после начала торгов')
 
     @staticmethod
     def get_auction_winner(auction):
@@ -105,7 +94,7 @@ class ServiceAuction:
     @staticmethod
     @transaction.atomic
     def assign_winner(auction_id):
-        auction = Auction.objects.select_for_update().filter(id=auction_id).first()
+        auction = Auction.objects.filter(id=auction_id).first()
 
         if auction is None:
             raise ValidationError('Аукцион не найден')
@@ -126,7 +115,8 @@ class ServiceAuction:
 
         return auction.winner
 
-    def export_exele(self, request):
+    @staticmethod
+    def export_excel():
         raiting = ServiceAuction.get_raiting() 
 
         workbook = Workbook()
@@ -156,7 +146,10 @@ class ServiceAuction:
         workbook.save(file)
         file.seek(0)
 
-    def export_word(self, request):
+        return file
+
+    @staticmethod
+    def export_word():
         raiting = ServiceAuction.get_raiting() 
 
         document = Document()
@@ -183,4 +176,7 @@ class ServiceAuction:
         file = BytesIO()
         document.save(file)
         file.seek(0)
+
+        return file
+
     

@@ -27,8 +27,7 @@ class IsOwnerOrSuperuser(BasePermission):
 
             if Auction.objects.filter(
                 image=obj,
-                start_time__lte=timezone.now()
-            ).exists():
+                start_time__lte=timezone.now()):
                 raise PermissionDenied(
                     "Нельзя изменять или удалять картину после начала торгов"
                 )
@@ -51,11 +50,6 @@ class IsOwnerOrSuperuser(BasePermission):
     
 class OTPRequired(BasePermission):
     def has_permission(self, request, view):
-        print('ACTION:', view.action)
-        print('USER:', request.user)
-        print('AUTHENTICATED:', request.user.is_authenticated)
-        print('OTP_GOOD:', request.session.get('otp_good'))
-
         return bool(
             request.user
             and request.user.is_authenticated
